@@ -5300,7 +5300,21 @@
     "21142319613": {
       "details": [],
       "pts": 0
+    },
+    "21176266450": {
+      "details": [
+        {
+          "dist": "2 mile",
+          "new": "14:11",
+          "passed": [],
+          "prev": "14:25",
+          "pts": 0,
+          "rank_after": 5,
+          "rank_before": 5
+        }
+      ],
+      "pts": 0
     }
   },
-  "seeded_at": "2026-11-27T12:38:56Z"
+  "seeded_at": "2026-11-30T12:31:51Z"
 }
