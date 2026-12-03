@@ -1,6 +1,6 @@
 # Shoe IDs
 Use these IDs in `shoe_config.json` under `retirement_distances`.
-Last updated: 02 Dec 2026
+Last updated: 03 Dec 2026
 
 | Name | Brand | Total km | Strava ID |
 |------|-------|----------|-----------|
