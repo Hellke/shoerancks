@@ -1,6 +1,6 @@
 # Shoe IDs
 Use these IDs in `shoe_config.json` under `retirement_distances`.
-Last updated: 09 Dec 2026
+Last updated: 10 Dec 2026
 
 | Name | Brand | Total km | Strava ID |
 |------|-------|----------|-----------|
@@ -11,5 +11,5 @@ Last updated: 09 Dec 2026
 | the mudfuckers | ASICS | 357 km | `g21173164` |
 | Tempo & Threshold | ASICS | 305 km | `g29593716` |
 | Race | ASICS | 303 km | `g23195462` |
-| Long run | ASICS | 262 km | `g32434469` |
+| Long run | ASICS | 271 km | `g32434469` |
 | ASICS Gel-Nimbus 25 | ASICS | 253 km | `g19867062` |

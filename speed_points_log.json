@@ -5342,7 +5342,34 @@
     "21262709075": {
       "details": [],
       "pts": 0
+    },
+    "21297519849": {
+      "details": [
+        {
+          "dist": "1/2 mile",
+          "new": "3:11",
+          "passed": [
+            "g21011736"
+          ],
+          "prev": "3:14",
+          "pts": 1,
+          "rank_after": 5,
+          "rank_before": 6
+        },
+        {
+          "dist": "1k",
+          "new": "4:00",
+          "passed": [
+            "g21011736"
+          ],
+          "prev": "4:10",
+          "pts": 1,
+          "rank_after": 5,
+          "rank_before": 6
+        }
+      ],
+      "pts": 2
     }
   },
-  "seeded_at": "2026-12-07T17:16:19Z"
+  "seeded_at": "2026-12-10T13:21:47Z"
 }
