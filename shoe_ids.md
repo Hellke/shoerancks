@@ -8,7 +8,7 @@ Last updated: 16 Dec 2026
 | Easy run | ASICS | 800 km | `g21011736` |
 | Workhorse | ASICS | 702 km | `g23052419` |
 | Trail workhorse | ASICS | 418 km | `g19945538` |
-| the mudfuckers | ASICS | 381 km | `g21173164` |
+| the mudfuckers | ASICS | 387 km | `g21173164` |
 | Tempo & Threshold | ASICS | 305 km | `g29593716` |
 | Race | ASICS | 303 km | `g23195462` |
 | Long run | ASICS | 273 km | `g32434469` |
