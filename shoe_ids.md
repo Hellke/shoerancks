@@ -1,13 +1,13 @@
 # Shoe IDs
 Use these IDs in `shoe_config.json` under `retirement_distances`.
-Last updated: 29 Dec 2026
+Last updated: 30 Dec 2026
 
 | Name | Brand | Total km | Strava ID |
 |------|-------|----------|-----------|
 | Long run | ASICS | 856 km | `g23262007` |
 | Easy run | ASICS | 800 km | `g21011736` |
 | Workhorse | ASICS | 702 km | `g23052419` |
-| Trail workhorse | ASICS | 418 km | `g19945538` |
+| Trail workhorse | ASICS | 432 km | `g19945538` |
 | the mudfuckers | ASICS | 387 km | `g21173164` |
 | Tempo & Threshold | ASICS | 313 km | `g29593716` |
 | Race | ASICS | 303 km | `g23195462` |
