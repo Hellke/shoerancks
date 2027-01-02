@@ -9,6 +9,7 @@
     :root {
       --bg:#0c0c0e; --surface:#141418; --surface2:#1c1c22;
       --border:#2a2a32; --text:#f0f0f0; --muted:#666; --orange:#FC4C02;
+      --season:#2DD4BF;
     }
     * { margin:0; padding:0; box-sizing:border-box; }
     body { background:var(--bg); color:var(--text); font-family:'Helvetica Neue',Arial,sans-serif; padding:40px 32px; min-height:100vh; }
@@ -234,6 +235,27 @@
     .lb-tail-name { flex:1; color:var(--text); }
     .lb-tail-value { color:var(--muted); font-size:11px; }
 
+    /* ── Yearly season (always teal; all-time points stay gold) ────────────────── */
+    .lb-scope-bar { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:28px; }
+    .lb-scope-btn { background:none; border:1px solid var(--border); border-radius:999px; color:var(--muted);
+                    font-size:12px; font-family:inherit; padding:7px 18px; cursor:pointer;
+                    transition:color 0.15s, border-color 0.15s; }
+    .lb-scope-btn.active, .lb-scope-btn:hover { color:var(--text); border-color:#3a3a44; }
+    .lb-scope-btn.season.active { color:var(--season); border-color:var(--season); background:#2DD4BF14; }
+    .lb-scope.season .lb-section-title { color:var(--season); }
+    .lb-podium-card.season-standings { border-color:#2DD4BF55; }
+    .lb-podium-card.season-standings .podium-value { color:var(--season) !important; }
+    .season-champ { margin-bottom:24px; font-size:15px; }
+    .season-champ strong { color:var(--season); }
+    .season-empty { color:var(--muted); font-size:13px; line-height:1.6; }
+    .card-pts.season { color:var(--season); margin-bottom:8px; }
+    .sort-btn.season.active { color:var(--season); border-color:var(--season); }
+    .overlay-pts.season h3, .overlay-pts.season .pts-total, .overlay-pts.season .pts-chip-val { color:var(--season); }
+    .log-pts-season { color:var(--season); font-weight:700; font-size:11px; white-space:nowrap; }
+    .log-pts-season.zero { color:#4b6b67; font-weight:400; }
+    .log-detail-title.season, .log-detail-row.season .log-detail-pts:not(.zero) { color:var(--season); }
+    .log-detail-row + .log-detail-title, .log-detail-title + .log-detail-title { margin-top:16px; }
+
     /* ── Small screens ─────────────────────────────────────────────────────────── */
     /* The only phone breakpoint in the file. Keeps the page from scrolling
        sideways and reflows the logbook table into cards. */
@@ -374,6 +396,9 @@
     let cumChart, monthlyChart, typeChart, histChart, pieChart, paceChart, hrChart;
     let retirementProjections = {};
     let speedPoints = { pts: {}, breakdown: {} };
+    let seasons       = {};    // { year: { shoeId: { distance: effort } } }
+    let seasonPoints  = {};    // { year: { pts, breakdown } }
+    let currentSeason = null;  // latest year, or null for data without seasons
     let currentSort = 'latest';
     let currentTab  = 'rotation';
     let logShoeFilter = null;
@@ -383,30 +408,56 @@
     // ── Speed points ─────────────────────────────────────────────────────────
     const SPEED_PTS = [8, 5, 3, 2, 1]; // 1st → 5th place
 
-    function computeSpeedPoints() {
+    // Ranks the shoes on whatever `effortsOf` returns, so all-time and every
+    // season share one scorer and can only differ in which runs they look at.
+    function rankSpeedPoints(effortsOf) {
       const pts = {}, breakdown = {};
       shoes.forEach(s => { pts[s.id] = 0; breakdown[s.id] = {}; });
       DISTANCE_ORDER.forEach(dist => {
-        const ranked = shoes
-          .filter(s => s.best_efforts && s.best_efforts[dist])
-          // Tie-break on shoe id: without it a tied time is decided by the order
-          // of `shoes`, which is sorted by most recent use and so drifts over time.
-          // refresh.py's scorer breaks ties the same way.
-          .sort((a, b) => a.best_efforts[dist].elapsed_time - b.best_efforts[dist].elapsed_time
-                       || a.id.localeCompare(b.id));
-        ranked.forEach((s, i) => {
-          if (i < SPEED_PTS.length) {
-            pts[s.id] += SPEED_PTS[i];
-            breakdown[s.id][dist] = { rank: i + 1, pts: SPEED_PTS[i] };
-          }
+        rankedAt(dist, effortsOf).slice(0, SPEED_PTS.length).forEach((s, i) => {
+          pts[s.id] += SPEED_PTS[i];
+          breakdown[s.id][dist] = { rank: i + 1, pts: SPEED_PTS[i] };
         });
       });
-      speedPoints = { pts, breakdown };
+      return { pts, breakdown };
+    }
+
+    // Tie-break on shoe id: without it a tied time is decided by the order of
+    // `shoes`, which is sorted by most recent use and so drifts over time.
+    // refresh.py's scorer breaks ties the same way.
+    function rankedAt(dist, effortsOf) {
+      return shoes
+        .filter(s => effortsOf(s)[dist])
+        .sort((a, b) => effortsOf(a)[dist].elapsed_time - effortsOf(b)[dist].elapsed_time
+                     || (a.id < b.id ? -1 : 1));
+    }
+
+    const allTimeEfforts = s => s.best_efforts || {};
+    const seasonEfforts  = year => s => (seasons[year] || {})[s.id] || {};
+
+    function computeSpeedPoints() {
+      speedPoints  = rankSpeedPoints(allTimeEfforts);
+      seasonPoints = {};
+      Object.keys(seasons).forEach(y => { seasonPoints[y] = rankSpeedPoints(seasonEfforts(y)); });
+    }
+
+    // How close a season time is to the same shoe's all-time best at that distance
+    function pctOfBest(shoe, dist, effort) {
+      const best = allTimeEfforts(shoe)[dist];
+      if (!best) return '';
+      // Floored, so 100% can only ever mean the record itself
+      return effort.elapsed_time <= best.elapsed_time
+        ? '★ all-time best'
+        : Math.floor(best.elapsed_time / effort.elapsed_time * 100) + '% of its best';
     }
 
     // ── Sorting ───────────────────────────────────────────────────────────────
     function sortedShoes() {
       return [...shoes].sort((a, b) => {
+        if (currentSort === 'season') {
+          const p = seasonPoints[currentSeason].pts;
+          return (p[b.id] || 0) - (p[a.id] || 0);
+        }
         if (currentSort === 'points') return (speedPoints.pts[b.id] || 0) - (speedPoints.pts[a.id] || 0);
         if (currentSort === 'expiry') {
           if (a.retired && !b.retired) return 1;
@@ -510,6 +561,8 @@
         activities = d.activities || [];
         paceBins   = d.pace_bins || [];
         hrBins     = d.hr_bins   || [];
+        seasons       = d.seasons || {};
+        currentSeason = Object.keys(seasons).sort().pop() || null;
         computeSpeedPoints();
         renderApp(d);
         initTargetInput();
@@ -564,6 +617,7 @@
           <div class="sort-bar">
             <button class="sort-btn active" data-sort="latest" onclick="setSort('latest')">Last used</button>
             <button class="sort-btn" data-sort="points" onclick="setSort('points')">Speed pts</button>
+            ${currentSeason ? `<button class="sort-btn season" data-sort="season" onclick="setSort('season')">${currentSeason} pts</button>` : ''}
             <button class="sort-btn" data-sort="expiry" onclick="setSort('expiry')">Expiry</button>
           </div>
         </div>
@@ -619,6 +673,7 @@
       const runsLeft  = s.retired ? '—' : (s.runs_left ? `~${s.runs_left}` : '?');
       const proj      = (!s.retired && !s.race) ? retirementProjections[s.id] : null;
       const totalPts  = speedPoints.pts?.[s.id] || 0;
+      const seasonPts = seasonPoints[currentSeason]?.pts[s.id] || 0;
 
       let retireLine = '';
       if (!s.retired) {
@@ -657,6 +712,7 @@
           <div class="card-tag">${s.brand} · ${s.model}</div>
           <div class="card-model">${s.name}</div>
           ${totalPts > 0 ? `<div class="card-pts">${totalPts} speed pts</div>` : ''}
+          ${seasonPts > 0 ? `<div class="card-pts season">${seasonPts} pts in ${currentSeason}</div>` : ''}
           <div class="card-km" style="color:${primary}">${s.total_km} <span style="font-size:14px;font-weight:400;color:var(--muted)">km</span></div>
           <div class="card-runs">${s.runs} activities</div>
           <div class="card-stats">
@@ -677,7 +733,7 @@
     }
 
     // ── Podium helper ─────────────────────────────────────────────────────────
-    function podiumHTML(label, ranked) {
+    function podiumHTML(label, ranked, cls = '') {
       // ranked = [{shoe, value, sub?}] sorted best-first, up to 5
       // Display order: 2nd(left) 1st(center) 3rd(right). The medal class now
       // only sets the block height; the block colour comes from the shoe.
@@ -715,7 +771,7 @@
         </div>`;
       }).join('');
 
-      return `<div class="lb-podium-card">
+      return `<div class="lb-podium-card ${cls}">
         <h4>${label}</h4>
         <div class="podium">${placesHTML}</div>
         ${tailHTML ? `<div class="lb-tail">${tailHTML}</div>` : ''}
@@ -723,19 +779,43 @@
     }
 
     // ── Leaderboard tab ───────────────────────────────────────────────────────
+    // One scope button per season, newest first, then all-time. A new year gets
+    // its own button as soon as refresh.py has run in it.
     function renderLeaderboardTab() {
-      // ── Speed Records ────────────────────────────────────────────────────────
-      const speedCards = DISTANCE_ORDER.map(dist => {
-        const ranked = shoes
-          .filter(s => s.best_efforts && s.best_efforts[dist])
-          .sort((a, b) => a.best_efforts[dist].elapsed_time - b.best_efforts[dist].elapsed_time)
-          .slice(0, 5)
-          .map(s => ({ shoe: s, value: s.best_efforts[dist].time_str, sub: s.best_efforts[dist].pace_str }));
-        if (ranked.length < 1) return '';
-        return podiumHTML(dist, ranked);
-      }).join('');
+      const years = Object.keys(seasons).sort().reverse();
+      if (!years.length) return allTimeLeaderboardHTML();
+      const scopes = [...years, 'all'];
+      const shown  = years[0];
+      return `
+        <div class="lb-scope-bar">
+          ${scopes.map(k => `<button class="lb-scope-btn ${k === 'all' ? '' : 'season'} ${k === shown ? 'active' : ''}"
+            data-scope="${k}" onclick="setLbScope('${k}')">${k === 'all' ? 'All-time' : k}</button>`).join('')}
+        </div>
+        ${scopes.map(k => `<div class="lb-scope ${k === 'all' ? '' : 'season'}" data-scope="${k}"
+            style="${k === shown ? '' : 'display:none'}">
+          ${k === 'all' ? allTimeLeaderboardHTML() : seasonLeaderboardHTML(k)}
+        </div>`).join('')}`;
+    }
 
-      // ── Stat leaderboards ────────────────────────────────────────────────────
+    function setLbScope(scope) {
+      document.querySelectorAll('.lb-scope-btn').forEach(b =>
+        b.classList.toggle('active', b.dataset.scope === scope));
+      document.querySelectorAll('.lb-scope').forEach(el => {
+        el.style.display = el.dataset.scope === scope ? '' : 'none';
+      });
+    }
+
+    function speedCardsHTML(effortsOf, subOf) {
+      return DISTANCE_ORDER.map(dist => {
+        const ranked = rankedAt(dist, effortsOf).slice(0, 5).map(s => {
+          const e = effortsOf(s)[dist];
+          return { shoe: s, value: e.time_str, sub: subOf(s, dist, e) };
+        });
+        return ranked.length ? podiumHTML(dist, ranked) : '';
+      }).join('');
+    }
+
+    function statCardsHTML(statsOf) {
       const STAT_CATS = [
         { label: 'Most Long Runs',  fn: s => s.types['Long Run']  || 0, fmt: v => v + ' runs' },
         { label: 'Most Workouts',   fn: s => s.types['Workout']   || 0, fmt: v => v + ' workouts' },
@@ -743,24 +823,66 @@
         { label: 'Most Trail Runs', fn: s => s.types['TrailRun']  || 0, fmt: v => v + ' trail runs' },
         { label: 'Total km',        fn: s => s.total_km,               fmt: v => v + ' km' },
         { label: 'Most Elevation',  fn: s => s.total_elev || 0,        fmt: v => v.toLocaleString('en-GB') + ' m' },
-        { label: 'Longest Run',     fn: s => Math.max(...(s.run_distances || [0])), fmt: v => v + ' km' },
+        { label: 'Longest Run',     fn: s => Math.max(0, ...(s.run_distances || [])), fmt: v => v + ' km' },
       ];
-      const statCards = STAT_CATS.map(cat => {
+      return STAT_CATS.map(cat => {
         const ranked = shoes
-          .filter(s => cat.fn(s) > 0)
-          .sort((a, b) => cat.fn(b) - cat.fn(a))
+          .map(s => ({ shoe: s, v: cat.fn(statsOf(s)) }))
+          .filter(x => x.v > 0)
+          .sort((a, b) => b.v - a.v)
           .slice(0, 5)
-          .map(s => ({ shoe: s, value: cat.fmt(cat.fn(s)) }));
-        if (ranked.length < 1) return '';
-        return podiumHTML(cat.label, ranked);
+          .map(x => ({ shoe: x.shoe, value: cat.fmt(x.v) }));
+        return ranked.length ? podiumHTML(cat.label, ranked) : '';
       }).join('');
+    }
 
+    function allTimeLeaderboardHTML() {
       return `
         <p class="lb-section-title">Speed Records</p>
-        <div class="lb-podium-grid">${speedCards}</div>
+        <div class="lb-podium-grid">${speedCardsHTML(allTimeEfforts, (s, dist, e) => e.pace_str)}</div>
         <p class="lb-section-title">Activity Leaderboards</p>
-        <div class="lb-podium-grid">${statCards}</div>
+        <div class="lb-podium-grid">${statCardsHTML(s => s)}</div>
       `;
+    }
+
+    // The activity stats in the same shape as a shoe, counting one year only
+    function seasonStats(year) {
+      const out = {};
+      shoes.forEach(s => { out[s.id] = { types: {}, total_km: 0, total_elev: 0, run_distances: [] }; });
+      activities.filter(a => a.date.startsWith(year) && out[a.gear]).forEach(a => {
+        const o = out[a.gear];
+        o.types[a.type] = (o.types[a.type] || 0) + 1;
+        o.total_km     += a.km;
+        o.total_elev   += a.elev;
+        o.run_distances.push(a.km);
+      });
+      Object.values(out).forEach(o => { o.total_km = Math.round(o.total_km); });
+      return s => out[s.id];
+    }
+
+    function seasonLeaderboardHTML(year) {
+      const stats = statCardsHTML(seasonStats(year));
+      const pts   = seasonPoints[year].pts;
+      const table = shoes.filter(s => pts[s.id] > 0)
+        .sort((a, b) => pts[b.id] - pts[a.id] || (a.id < b.id ? -1 : 1))
+        .map(s => ({ shoe: s, value: pts[s.id] + ' pts' }));
+
+      let speed = `<p class="season-empty">No speed points in ${year} yet. The first run with a best effort takes the lead.</p>`;
+      if (table.length) {
+        const first = table[0];
+        // The season is settled once a newer one has started
+        const headline = year === currentSeason
+          ? `<strong>${esc(first.shoe.model)}</strong> leads the ${year} season`
+          : `🏆 <strong>${esc(first.shoe.model)}</strong> is the ${year} champion`;
+        speed = `
+          <div class="season-champ">${headline}</div>
+          <div class="lb-podium-grid">${podiumHTML(year + ' standings', table, 'season-standings')}</div>
+          <p class="lb-section-title">${year} Speed Records</p>
+          <div class="lb-podium-grid">${speedCardsHTML(seasonEfforts(year), (s, dist, e) => pctOfBest(s, dist, e))}</div>`;
+      }
+      return speed + (stats ? `
+        <p class="lb-section-title">${year} Activity Leaderboards</p>
+        <div class="lb-podium-grid">${stats}</div>` : '');
     }
 
     // ── Logbook tab ───────────────────────────────────────────────────────────
@@ -868,6 +990,10 @@
         : a.pts > 0 ? `<span class="log-pts">+${a.pts}</span>`
                     : `<span class="log-pts-none">0</span>`;
 
+      // Season points sit under the all-time score, never added to it
+      const seasonPts = a.season_pts == null ? ''
+        : `<div class="log-pts-season${a.season_pts ? '' : ' zero'}" title="${a.date.slice(0, 4)} season points">${a.season_pts > 0 ? '+' : ''}${a.season_pts} in ${a.date.slice(0, 4)}</div>`;
+
       const pace = fmtPace(a.time, a.km);
 
       return `
@@ -879,7 +1005,7 @@
           <td class="c-km num">${a.km.toFixed(1)}</td>
           <td class="c-elev num">${a.elev}</td>
           <td class="c-time num">${fmtDuration(a.time)}${pace ? `<div class="log-sub">${pace}</div>` : ''}</td>
-          <td class="c-pts num">${pts}</td>
+          <td class="c-pts num">${pts}${seasonPts}</td>
         </tr>
         <tr class="lb-expand-row" id="log-exp-${a.id}" style="display:none">
           <td colspan="8"><div class="lb-expand-inner"></div></td>
@@ -889,12 +1015,10 @@
     function logExpandHTML(a) {
       let inner = '';
 
-      if (a.details && a.details.length) {
-        inner += `<p class="log-detail-title">Standings moved</p>`;
-        inner += a.details.map(d => {
+      const rowsHTML = (details, cls, first) => details.map(d => {
           let note;
           if (d.rank_before == null) {
-            note = `first record at this distance — straight in at #${d.rank_after}`;
+            note = `${first}, straight in at #${d.rank_after}`;
           } else if (d.rank_before === d.rank_after) {
             note = `still #${d.rank_after}, improved from ${d.prev}`;
           } else {
@@ -906,17 +1030,31 @@
             const overtaken = d.passed.map(g => (shoeById(g) || {}).model || g);
             note += ` · overtook ${overtaken.map(esc).join(', ')}`;
           }
-          return `<div class="log-detail-row">
+          return `<div class="log-detail-row ${cls}">
               <span class="log-detail-dist">${esc(d.dist)}</span>
               <span class="log-detail-time">${esc(d.new)}</span>
               <span class="log-detail-note">${note}</span>
               <span class="log-detail-pts${d.pts ? '' : ' zero'}">${d.pts > 0 ? '+' : ''}${d.pts} pts</span>
             </div>`;
         }).join('');
+
+      if (a.details && a.details.length) {
+        inner += `<p class="log-detail-title">All-time standings moved</p>`;
+        inner += rowsHTML(a.details, '', 'first record at this distance');
       } else if (a.pts == null) {
         inner += `<p class="log-detail-title">This run predates speed points tracking</p>`;
       } else {
-        inner += `<p class="log-detail-title">No records set — standings unchanged</p>`;
+        inner += `<p class="log-detail-title">No all-time records set, standings unchanged</p>`;
+      }
+
+      if (a.season_pts != null) {
+        const year = a.date.slice(0, 4);
+        if (a.season_details && a.season_details.length) {
+          inner += `<p class="log-detail-title season">${year} season moved</p>`;
+          inner += rowsHTML(a.season_details, 'season', `first ${year} time for this shoe`);
+        } else {
+          inner += `<p class="log-detail-title season">No ${year} records set</p>`;
+        }
       }
 
       inner += `<a class="log-strava" href="https://www.strava.com/activities/${a.id}"
@@ -1039,6 +1177,20 @@
           },
         },
       });
+    }
+
+    function pointsSectionHTML(shoe, points, title, cls, noteOf) {
+      const total = points.pts[shoe.id] || 0;
+      if (!total) return '';
+      const chips = Object.entries(points.breakdown[shoe.id])
+        .sort(([, a], [, b]) => a.rank - b.rank)
+        .map(([dist, info]) => `
+          <div class="pts-chip">
+            <div class="pts-chip-dist">${dist}</div>
+            <div><span class="pts-chip-val">+${info.pts} pts</span><span class="pts-chip-rank"> · #${info.rank}</span></div>
+            ${noteOf ? `<div class="pts-chip-rank" style="margin:4px 0 0">${noteOf(dist)}</div>` : ''}
+          </div>`).join('');
+      return `<div class="overlay-pts ${cls}"><h3>${title}</h3><div class="pts-total">${total} pts</div><div class="pts-breakdown">${chips}</div></div>`;
     }
 
     // ── Shoe detail overlay ───────────────────────────────────────────────────
@@ -1183,18 +1335,9 @@
             }).join('')}
           </div>
         </div>` : ''}
-        ${(speedPoints.pts?.[shoe.id] || 0) > 0 ? (() => {
-          const totalPts = speedPoints.pts[shoe.id];
-          const chips = Object.entries(speedPoints.breakdown[shoe.id])
-            .sort(([,a],[,b]) => a.rank - b.rank)
-            .map(([dist, info]) =>
-              '<div class="pts-chip">' +
-              '<div class="pts-chip-dist">' + dist + '</div>' +
-              '<div><span class="pts-chip-val">+' + info.pts + ' pts</span><span class="pts-chip-rank"> · #' + info.rank + '</span></div>' +
-              '</div>'
-            ).join('');
-          return '<div class="overlay-pts"><h3>Speed points</h3><div class="pts-total">' + totalPts + ' pts</div><div class="pts-breakdown">' + chips + '</div></div>';
-        })() : ''}
+        ${currentSeason ? pointsSectionHTML(shoe, seasonPoints[currentSeason], currentSeason + ' season points', 'season',
+            dist => pctOfBest(shoe, dist, seasonEfforts(currentSeason)(shoe)[dist])) : ''}
+        ${pointsSectionHTML(shoe, speedPoints, currentSeason ? 'All-time speed points' : 'Speed points', '')}
       `;
 
       if (histChart)  { histChart.destroy();  histChart  = null; }
