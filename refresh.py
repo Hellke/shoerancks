@@ -559,6 +559,58 @@ def sync_speed_points(activities, shoe_ids, be_cache):
     return scored
 
 
+# ── Seasons ────────────────────────────────────────────────────────────────────
+# A season is one calendar year of speed points, starting from zero on 1 January.
+# Same 8/5/3/2/1 scoring as the all-time standings, but only runs from that year
+# count, so the shoes can win points without beating a lifetime best.
+#
+# Unlike the all-time log, nothing is frozen to disk: every run of a season is in
+# the best-efforts cache, so the whole season can be replayed from its first day
+# and always gives the same answer. A finished year stops changing by itself.
+
+FIRST_SEASON = 2027  # earlier years are deliberately never scored
+
+
+def build_seasons(activities, shoe_ids, be_cache, this_year=None):
+    """Replay every season. Returns (seasons, scored).
+
+    seasons: {"2027": {gear_id: {distance: {elapsed_time, time_str, pace_str, date}}}}
+             The current year is always present, even before its first run.
+    scored:  {activity_id: {pts, details}} for every run inside a season
+    """
+    this_year = this_year or datetime.utcnow().year
+    seasons   = {str(y): {} for y in range(FIRST_SEASON, this_year + 1)}
+    standings = {y: {} for y in seasons}
+    scored    = {}
+
+    tracked = sorted(
+        (a for a in activities if a.get("gear_id") in shoe_ids and a.get("distance")),
+        key=lambda a: a["start_date_local"],
+    )
+    for act in tracked:
+        year = act["start_date_local"][:4]   # local time, so New Year's Eve stays put
+        if year not in seasons:
+            continue
+        gid, aid = act["gear_id"], str(act["id"])
+        pts, details = score_activity(standings[year], gid, efforts_of(be_cache, aid))
+        scored[aid]  = {"pts": pts, "details": details}
+
+        bests = seasons[year].setdefault(gid, {})
+        for effort in be_cache.get(aid, []):
+            name = (effort.get("name") or "").lower()
+            t    = effort.get("elapsed_time", 0)
+            if name not in BEST_EFFORT_DISTANCES or not t:
+                continue
+            if name not in bests or t < bests[name]["elapsed_time"]:
+                bests[name] = {
+                    "elapsed_time": t,
+                    "time_str":     fmt_time(t),
+                    "pace_str":     fmt_pace(t, effort["distance"]),
+                    "date":         act["start_date_local"][:10],
+                }
+    return seasons, scored
+
+
 # ── Output ─────────────────────────────────────────────────────────────────────
 def write_dashboard_json(data):
     """Inject dashboard data inline into index.html."""
@@ -643,6 +695,7 @@ def process(activities, gear_map, shoe_config=None, be_cache=None, scored=None, 
     shoe_run_count = {id: 0                 for id in shoe_ids}
     shoe_acts      = {id: []               for id in shoe_ids}
     activities_out = []
+    seasons, season_scored = build_seasons(activities, set(shoe_ids), be_cache)
 
     for act in activities:
         gid = act.get("gear_id")
@@ -685,6 +738,13 @@ def process(activities, gear_map, shoe_config=None, be_cache=None, scored=None, 
         # repeated once per activity in the inlined payload.
         if entry and entry["details"]:
             record["details"] = entry["details"]
+        # Season score, kept apart from `pts`: an all-time best is also a season
+        # best, so adding the two up would count the same run twice.
+        season_entry = season_scored.get(str(act["id"]))
+        if season_entry:
+            record["season_pts"] = season_entry["pts"]
+            if season_entry["details"]:
+                record["season_details"] = season_entry["details"]
         activities_out.append(record)
 
     all_months = sorted({m for sid in shoe_ids for m in shoe_monthly[sid]})
@@ -823,6 +883,7 @@ def process(activities, gear_map, shoe_config=None, be_cache=None, scored=None, 
         "hr_bins":     hr_bin_labels(),
         "shoes":       shoes_out,
         "leaderboard": leaderboard,
+        "seasons":     seasons,
         "activities":  sorted(activities_out, key=lambda a: a["date"], reverse=True),
         "totals": {
             "km":         round(sum(shoe_total_km[sid] for sid in shoe_ids)),

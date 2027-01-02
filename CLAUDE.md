@@ -60,6 +60,20 @@ Only activities newer than the watermark get a score.
 Both rankers must break ties on gear ID. Without it a tied time is resolved by
 list order, which is sorted by most recent use and therefore drifts.
 
+## Yearly seasons
+
+From `FIRST_SEASON` (2027) on, every calendar year is also a season with its own
+standings, scored 8/5/3/2/1 on that year's runs only. Earlier years are never scored.
+
+- `build_seasons()` in `refresh.py` replays each season from 1 January. Nothing is
+  written to disk, because all of a season's runs are in `best_efforts_cache.json`.
+- The payload gets `seasons` (season bests per year and shoe), and `season_pts` /
+  `season_details` per activity. `rankSpeedPoints()` in `index.html` does the standings.
+- Season and all-time points are never summed: an all-time best is also a season best.
+- Opening points are intentional. The first shoe to set a time at a distance gets 8.
+- Season points are teal (`--season`), all-time points are gold.
+- A new year gets its own leaderboard tab automatically, and the previous one gets a champion.
+
 ## Pace & heart rate profiles
 
 Each shoe card's detail page shows two histograms: kilometers run per pace band
